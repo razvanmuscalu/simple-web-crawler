@@ -34,11 +34,10 @@ cmd ──► app ─┬─► crawl ─┬─► fetch
 ```
 
 **`main` holds no decisions.** Nothing in `package main` is reachable from a test, so
-everything that could be wrong lives one package down: flag parsing and validation, the
-construction of the fetcher, reporter and crawler, and the start-page failure path are all in
-`app`, where ordinary unit tests reach them. `main` is reduced to calling `app.Run` and
-turning an error into an exit code — the one thing tests cannot cover is also the one thing
-with nothing to get wrong.
+everything that could be wrong lives one package down: flag parsing and validation and the
+construction of the fetcher, reporter and crawler are all in `app`, where ordinary unit tests
+reach them. `main` is reduced to calling `app.Run` and turning an error into an exit code —
+the one thing tests cannot cover is also the one thing with nothing to get wrong.
 
 `app` is consequently the only package that knows how the pieces fit together. `crawl` never
 imports `report`: it depends on the `Reporter` interface it defines, and `app` injects the
@@ -52,21 +51,26 @@ live.
 package crawl
 
 type Page struct {
-    URL   string
-    Links []string
-    Err   error
+    URL         string
+    RedirectURL string
+    Links       []string
+    Err         error
 }
 ```
+
+`URL` is the URL taken from the frontier; `RedirectURL` is the normalised URL that answered,
+empty unless it differs. Both are marked visited, so the target of a redirect is never
+fetched again under its own name, and both are printed (requirements §5).
 
 `Page` is a batch-result type: each page is an independent unit of work whose failure is
 **data to be reported**, not control flow. This is why the error lives in the struct rather
 than being returned — `errgroup.Wait` surfaces only the *first* error, and we need all of
 them, attributed to their pages.
 
-The invariant `Err != nil` implies `Links == nil` is documented on the type and held by
-convention. Splitting into separate `Page` and `Failure` types would make it structural; that
-was considered and rejected as not worth a second type and a second sort for a project this
-size.
+The invariant `Err != nil` implies `Links == nil` and an empty `RedirectURL` is documented on
+the type and held by convention. Splitting into separate `Page` and `Failure` types would
+make it structural; that was considered and rejected as not worth a second type and a second
+sort for a project this size.
 
 ```go
 package fetch
@@ -147,6 +151,9 @@ for depth := 0; len(frontier) > 0 && c.withinDepth(depth); depth++ {
             mu.Lock()
             defer mu.Unlock()
             wave = append(wave, p)
+            if p.RedirectURL != "" {
+                c.visited[p.RedirectURL] = struct{}{}
+            }
             next = append(next, c.claimUnseen(p.Links)...)
             return nil
         })
@@ -195,18 +202,21 @@ barrier mattering, the migration path is a shared frontier with long-lived worke
 
 `claimUnseen` runs under the wave mutex and, for each candidate link:
 
-1. normalises it (§2.3 of requirements),
-2. drops it unless it is on the start URL's host,
-3. test-and-sets it against a `map[string]struct{}`,
-4. returns only the URLs this call claimed.
+1. drops it unless it is on the start URL's host,
+2. test-and-sets it against a `map[string]struct{}`,
+3. returns only the URLs this call claimed.
+
+Normalisation is not repeated here: `link.Extract` already returns normalised absolute URLs,
+so the frontier, the visited set and `Page.Links` all speak the same canonical form.
 
 Claiming at **discovery** time rather than visit time is what makes F4 hold: a URL linked
 from five pages in the same wave is claimed once and enters `next` once. Deferring the check
 to visit time would let duplicates into the frontier and require a second check later.
 
-`--max-pages` is enforced inside `claimUnseen` by truncating what it returns once the visited
-set reaches the cap. The limit is therefore never exceeded, rather than being detected after
-the fact.
+`--max-pages` is enforced inside `claimUnseen` by truncating what it returns once the cap is
+reached. The limit is therefore never exceeded, rather than being detected after the fact.
+The count is of URLs *claimed*, not of the visited set, because a redirect target enters the
+set without costing a fetch.
 
 ## 6. Output
 

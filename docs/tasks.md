@@ -75,8 +75,10 @@ The engine. The centrepiece of the exercise.
 
 - `Page` and `Reporter` types.
 - The BFS wave loop from [architecture.md](architecture.md) §4.
-- `claimUnseen`: normalise, host-filter, test-and-set, `--max-pages` truncation.
+- `claimUnseen`: host-filter, test-and-set, `--max-pages` truncation.
 - `--max-depth` as the loop bound.
+- Redirect handling: `Page.RedirectURL`, the final URL marked visited, and no links from a
+  redirect that left the subdomain.
 
 **Covers** F1, F2, F4, F5, F6, F7, N1, N3, N5, and the `--max-depth` / `--max-pages` rows of
 R-4.
@@ -93,7 +95,10 @@ R-4.
 - a page whose fetch fails is reported with `Err` set and empty `Links`, and the crawl
   continues;
 - concurrency never exceeds the limit (fake `Fetcher` tracks peak in-flight);
-- pages within a wave are sorted by URL regardless of completion order.
+- pages within a wave are sorted by URL regardless of completion order;
+- a redirect sets `RedirectURL`, resolves links against the final URL, and leaves the target
+  neither fetched nor reported when a later page links to it;
+- a redirect off the subdomain yields no links.
 
 ---
 
@@ -123,9 +128,9 @@ R-4.
 **Tests**
 
 - `report`: fixed `[]Page` in, exact string out, including a page with `Err` set.
-- `app`: missing start URL, unparseable start URL, invalid flag values and an unreachable
-  start page each return an error; valid arguments return nil and write to the supplied
-  writer. Plain unit tests — no process spawned.
+- `app`: missing start URL, unparseable start URL and invalid flag values each return an
+  error; valid arguments return nil and write to the supplied writer, as does an unreachable
+  start page. Plain unit tests — no process spawned.
 - **End-to-end**: an `httptest` site with several pages, a cycle, external links, a page that
   404s and a non-HTML page; call `app.Run` with a `bytes.Buffer` and assert the exact output.
   This is the one test that proves the pieces fit together.

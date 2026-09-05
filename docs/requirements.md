@@ -56,8 +56,9 @@ Applied before deduplication and before the subdomain check:
 - `GET` only.
 - Only `2xx` responses with a `text/html` content type are parsed for links.
 - Redirects are followed by the standard library client. The **final** URL determines
-  subdomain membership and is what is recorded as visited — a redirect off the subdomain
-  yields no links.
+  subdomain membership and resolves the page's relative links; a redirect off the subdomain
+  yields no links. Both the requested and the final URL are recorded as visited, so the
+  target is never fetched again under its own name, and both are printed (§5).
 - A response body is read up to 8 MiB and truncated beyond that; the links found in what was
   read are still reported.
 - A `404`, a `200` that is not HTML, and a connection failure are all failures (F6):
@@ -91,8 +92,8 @@ crawler [flags] <start-url>
 Exit codes:
 
 - `0` — the crawl ran, whether or not individual pages failed.
-- non-zero — the start URL is missing or unparseable, a flag value is invalid, or the start
-  page itself could not be fetched.
+- non-zero — the start URL is missing or unparseable, or a flag value is invalid. A start
+  page that cannot be fetched is an ordinary reported failure (F6), not an exit code.
 
 ## 5. Output
 
@@ -109,6 +110,9 @@ https://crawlme.monzo.com/about
   https://crawlme.monzo.com/
   ERROR https://crawlme.monzo.com/missing: unexpected status 404
 ```
+
+A page that redirected names both URLs, as
+`https://crawlme.monzo.com/old -> https://crawlme.monzo.com/new`.
 
 ## 6. Non-goals
 
