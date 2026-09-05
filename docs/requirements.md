@@ -58,6 +58,8 @@ Applied before deduplication and before the subdomain check:
 - Redirects are followed by the standard library client. The **final** URL determines
   subdomain membership and is what is recorded as visited — a redirect off the subdomain
   yields no links.
+- A response body is read up to 8 MiB and truncated beyond that; the links found in what was
+  read are still reported.
 - A `404`, a `200` that is not HTML, and a connection failure are all failures (F6):
   anything attempted that yields no links.
 

@@ -72,14 +72,19 @@ size.
 package fetch
 
 type Fetcher interface {
-    Fetch(ctx context.Context, url string) (body io.ReadCloser, finalURL string, err error)
+    Fetch(ctx context.Context, url string) (html string, finalURL string, err error)
 }
 ```
 
 An interface with one method, existing for one reason: the crawl engine is then tested
 against an in-memory fake with no network, no ports and no timing. `finalURL` is returned
 separately because redirects mean the URL fetched is not necessarily the URL that answered,
-and it is the *final* URL that decides subdomain membership.
+and it is the *final* URL that decides subdomain membership and resolves the page's relative
+links. The body is a value rather than an `io.ReadCloser` because `goquery` parses the whole
+document into a tree anyway, so a reader streams nothing it does not already buffer, while
+returning it keeps close and timeout discipline inside `fetch` where no caller can breach it
+— and reduces the fake to a `map[string]string`. The cost is that `fetch` owns a size bound
+(requirements §2.4) rather than reading whatever arrives.
 
 `fetch` returns sentinel errors wrapped with `%w` — `ErrBadStatus`, `ErrNotHTML`, plus
 whatever the transport yields — so `errors.Is` works for a caller that needs to branch. No
