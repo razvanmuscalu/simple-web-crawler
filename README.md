@@ -1,0 +1,90 @@
+# simple-web-crawler
+
+Given a start URL, visits every page on the same subdomain and prints each page with the
+links found on it. Written for the take-home brief in [docs/spec.md](docs/spec.md).
+
+## Build and run
+
+```
+make build
+./bin/crawler https://crawlme.monzo.com/
+```
+
+Or without building: `go run ./cmd/crawler https://crawlme.monzo.com/`.
+
+```
+crawler [flags] <start-url>
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--concurrency` | 8 | Maximum simultaneous in-flight requests. |
+| `--max-depth` | `-1` | Maximum link depth. Depth 0 is the start page; `-1` is unlimited. |
+| `--max-pages` | `-1` | Maximum pages fetched; the cap is never exceeded. `-1` is unlimited. |
+| `--timeout` | 10s | Per-request timeout. |
+
+The exit code is 0 whether or not individual pages failed. It is non-zero only for a missing
+or unusable start URL, or an invalid flag value.
+
+## Example
+
+```
+$ ./bin/crawler --max-depth=1 --max-pages=3 https://crawlme.monzo.com/
+https://crawlme.monzo.com/
+  https://crawlme.monzo.com/index.html
+  https://crawlme.monzo.com/about.html
+  https://crawlme.monzo.com/products.html
+  ...
+
+https://crawlme.monzo.com/about.html
+  https://crawlme.monzo.com/index.html
+  https://crawlme.monzo.com/about.html
+  ...
+
+https://crawlme.monzo.com/index.html
+  https://crawlme.monzo.com/index.html
+  ...
+```
+
+Pages arrive grouped by depth and sorted by URL within a depth, so the output is deterministic
+yet still appears as the crawl progresses. Every link found is printed, external ones included;
+only same-subdomain links are followed. A page that could not be fetched is printed as a single
+line and the crawl carries on:
+
+```
+  ERROR https://crawlme.monzo.com/missing: unexpected status 404
+```
+
+A page that redirected names both URLs, as `.../old -> .../new`.
+
+## Design
+
+A breadth-first traversal that processes one depth level at a time. Each level is fetched
+concurrently under a bounded `errgroup`, and the main goroutine owns the frontier and does all
+the fan-out — which is why there are no channels, no deadlocks, and no termination-detection
+machinery. The packages are:
+
+```
+cmd/crawler/        entry point; maps an error to an exit code
+internal/app/       flag parsing, validation, wiring
+internal/crawl/     BFS engine, visited set, limits; defines Page and Reporter
+internal/fetch/     HTTP client: timeout, status gate, content-type gate
+internal/link/      URL normalisation, same-host predicate, <a href> extraction
+internal/report/    text Reporter implementation
+```
+
+[docs/architecture.md](docs/architecture.md) explains why, including the trade-offs taken and
+the limitations owned. [docs/requirements.md](docs/requirements.md) states the behaviour the
+program exhibits, and [docs/tasks.md](docs/tasks.md) the delivery breakdown and the deliberate
+scope cuts.
+
+## Tests
+
+```
+make lint test
+```
+
+Every package is unit tested with no network: `link` is pure and table-driven, `fetch` runs
+against `httptest`, and the engine is tested against an in-memory fake `Fetcher` and a
+recording `Reporter`. One end-to-end smoke test (`make e2e`) drives `app.Run` against a real
+server and asserts the exact rendered output.
