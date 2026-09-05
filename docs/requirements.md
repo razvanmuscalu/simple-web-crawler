@@ -37,6 +37,8 @@ tests assert them directly.
 - Non-HTTP schemes (`mailto:`, `tel:`, `javascript:`, `data:`) are discarded entirely — they
   are neither reported nor followed.
 - An `href` that cannot be parsed is discarded rather than failing the page.
+- Duplicate links on a page are collapsed: each distinct URL is reported once, in the
+  order it first appears in the document.
 
 ### 2.3 URL normalisation
 

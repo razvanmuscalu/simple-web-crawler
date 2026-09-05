@@ -15,7 +15,7 @@ No product code. Establishes the toolchain so later tasks only write crawler log
 **Deliverables**
 
 - `go mod init github.com/razvanmuscalu/simple-web-crawler` (Go 1.27).
-- Dependencies: `golang.org/x/net` (HTML parsing), `golang.org/x/sync` (errgroup).
+- Dependencies: `github.com/PuerkitoBio/goquery` (HTML parsing), `golang.org/x/sync` (errgroup).
 - `.gitignore` — built binary, coverage output.
 - `.golangci.yml` — `govet`, `errcheck`, `staticcheck`, `revive`, `ineffassign`, `misspell`.
 - `Makefile` — `build`, `test`, `lint`, `cover`, `e2e`.
@@ -39,7 +39,7 @@ lives here, which is why it is isolated and goes first.
   `false` for non-HTTP schemes and unparseable input.
 - `SameHost(a, b *url.URL) bool` — case-insensitive host match, port included.
 - `Extract(base *url.URL, body io.Reader) ([]string, error)` — `<a href>` only, honouring
-  `<base href>`, via `golang.org/x/net/html`.
+  `<base href>`, via `github.com/PuerkitoBio/goquery`.
 
 **Covers** R-2.1, R-2.2, R-2.3, F3.
 

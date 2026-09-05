@@ -43,9 +43,10 @@ one document what another already says — cross-reference instead. If a change 
 a requirement, the architecture or the task breakdown, it does not belong in `docs/` at all.
 
 **Dependencies.** No crawling framework — the spec prohibits scrapy, go-colly and
-equivalents; the traversal must be ours. `golang.org/x/net/html` for parsing and
-`golang.org/x/sync/errgroup` for concurrency are the only expected third-party packages.
-Anything else needs a reason.
+equivalents; the traversal must be ours. Beyond that, reach for a library wherever it removes
+code we would otherwise hand-roll: `github.com/PuerkitoBio/goquery` for HTML querying and
+`golang.org/x/sync/errgroup` for concurrency are what we use today, not a closed list. A new
+one needs to earn its place, not clear a bar.
 
 ## Before committing
 
