@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"sync"
 
 	"golang.org/x/sync/errgroup"
 
@@ -82,27 +81,29 @@ func (c *Crawler) Crawl(ctx context.Context, start string) error {
 		g := new(errgroup.Group)
 		g.SetLimit(c.cfg.Concurrency)
 
-		var mu sync.Mutex
-		var wave []Page
-		var next []string
-
-		for _, u := range frontier {
+		wave := make([]Page, len(frontier))
+		for i, u := range frontier {
 			g.Go(func() error {
-				p := c.fetchPage(ctx, u)
-
-				mu.Lock()
-				defer mu.Unlock()
-				wave = append(wave, p)
-				if p.RedirectURL != "" {
-					c.visited[p.RedirectURL] = struct{}{}
-				}
-				next = append(next, c.claimUnseen(p.Links)...)
+				wave[i] = c.fetchPage(ctx, u)
 				return nil
 			})
 		}
 		_ = g.Wait()
 
-		slices.SortFunc(wave, func(a, b Page) int { return strings.Compare(a.URL, b.URL) })
+		for _, p := range wave {
+			if p.RedirectURL != "" {
+				c.visited[p.RedirectURL] = struct{}{}
+			}
+		}
+
+		var next []string
+		for _, p := range wave {
+			next = append(next, c.claimUnseen(p.Links)...)
+		}
+		// wave[i] is the result for frontier[i], so sorting the frontier is what delivers
+		// each wave to the Reporter in URL order.
+		slices.Sort(next)
+
 		c.reporter.Report(depth, wave)
 		frontier = next
 	}
@@ -148,7 +149,7 @@ func (c *Crawler) fetchPage(ctx context.Context, u string) Page {
 
 // claimUnseen returns the links this call is responsible for fetching, having marked them
 // visited. Claiming at discovery rather than at visit time is what keeps a URL linked from
-// several pages in one wave down to a single fetch. Callers hold the wave mutex.
+// several pages in one wave down to a single fetch.
 func (c *Crawler) claimUnseen(links []string) []string {
 	var unseen []string
 
@@ -157,11 +158,11 @@ func (c *Crawler) claimUnseen(links []string) []string {
 			break
 		}
 
-		u, err := url.Parse(raw)
-		if err != nil || !link.SameHost(u, c.root) {
+		if _, seen := c.visited[raw]; seen {
 			continue
 		}
-		if _, seen := c.visited[raw]; seen {
+		u, err := url.Parse(raw)
+		if err != nil || !link.SameHost(u, c.root) {
 			continue
 		}
 

@@ -75,8 +75,9 @@ internal/report/    text Reporter implementation
 
 [docs/architecture.md](docs/architecture.md) explains why, including the trade-offs taken and
 the limitations owned. [docs/requirements.md](docs/requirements.md) states the behaviour the
-program exhibits, and [docs/tasks.md](docs/tasks.md) the delivery breakdown and the deliberate
-scope cuts.
+program exhibits, [docs/tasks.md](docs/tasks.md) the delivery breakdown and the deliberate
+scope cuts, and [docs/performance.md](docs/performance.md) what the benchmarks measured and
+what was left undone.
 
 ## Tests
 
@@ -87,4 +88,5 @@ make lint test
 Every package is unit tested with no network: `link` is pure and table-driven, `fetch` runs
 against `httptest`, and the engine is tested against an in-memory fake `Fetcher` and a
 recording `Reporter`. One end-to-end smoke test (`make e2e`) drives `app.Run` against a real
-server and asserts the exact rendered output.
+server and asserts the exact rendered output. `make bench` runs the benchmarks behind
+[docs/performance.md](docs/performance.md).

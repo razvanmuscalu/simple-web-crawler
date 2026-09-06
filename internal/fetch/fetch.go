@@ -36,10 +36,18 @@ type Client struct {
 
 var _ Fetcher = (*Client)(nil)
 
+// maxIdleConnsPerHost keeps the pool wide enough for any sane --concurrency. A crawl talks
+// to one host, and net/http's default of 2 closes and re-dials every connection beyond that
+// after each response, so every page but two pays a fresh handshake.
+const maxIdleConnsPerHost = 64
+
 // New returns a Client applying timeout to each request, covering the read of the body as
 // well as the response headers.
 func New(timeout time.Duration) *Client {
-	return &Client{client: &http.Client{}, timeout: timeout}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.MaxIdleConnsPerHost = maxIdleConnsPerHost
+
+	return &Client{client: &http.Client{Transport: transport}, timeout: timeout}
 }
 
 // Fetch GETs url and returns its body if the response is 2xx text/html.

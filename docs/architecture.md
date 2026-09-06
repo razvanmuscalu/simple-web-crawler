@@ -140,27 +140,26 @@ for depth := 0; len(frontier) > 0 && c.withinDepth(depth); depth++ {
     g := new(errgroup.Group)
     g.SetLimit(c.concurrency)
 
-    var mu sync.Mutex
-    var wave []Page
-    var next []string
-
-    for _, u := range frontier {
+    wave := make([]Page, len(frontier))
+    for i, u := range frontier {
         g.Go(func() error {
-            p := c.fetchPage(ctx, u)
-
-            mu.Lock()
-            defer mu.Unlock()
-            wave = append(wave, p)
-            if p.RedirectURL != "" {
-                c.visited[p.RedirectURL] = struct{}{}
-            }
-            next = append(next, c.claimUnseen(p.Links)...)
+            wave[i] = c.fetchPage(ctx, u)
             return nil
         })
     }
     g.Wait()
 
-    slices.SortFunc(wave, byURL)
+    for _, p := range wave {
+        if p.RedirectURL != "" {
+            c.visited[p.RedirectURL] = struct{}{}
+        }
+    }
+    var next []string
+    for _, p := range wave {
+        next = append(next, c.claimUnseen(p.Links)...)
+    }
+    slices.Sort(next)
+
     c.reporter.Report(depth, wave)
     frontier = next
 }
@@ -186,25 +185,37 @@ start page only".
 
 **Wave boundaries make the output work.** See §6.
 
-**No channels.** `sync.Mutex` and `errgroup` only, per the project constraint. `errgroup` is
-doing exactly the two things we would otherwise hand-roll: bounding concurrency and waiting.
+**Workers share nothing, so there is no lock.** Each writes one `wave[i]` it alone owns —
+distinct slice elements are distinct memory locations, and the slice header is fixed by
+`make` before the first `g.Go`. `visited` and `claimed` are then touched only by the main
+goroutine, in the two passes after `Wait`, which is what lets the whole engine run without a
+mutex at any concurrency. Splitting the passes also makes redirects deterministic: every
+`RedirectURL` in a wave is marked before anything in that wave is claimed, so a page that one
+result redirects to and another links to is never fetched twice.
+
+**No channels.** `errgroup` only, per the project constraint, doing exactly the two things we
+would otherwise hand-roll: bounding concurrency and waiting.
 
 ### Cost
 
-A barrier between depth levels. One slow page holds its wave's workers idle until it
-finishes, so utilisation dips at each level boundary. This is the design's main trade-off and
-it is accepted deliberately: for a site of this size the loss is small, and the alternative
-costs the termination-detection machinery described above. If profiling ever showed the
-barrier mattering, the migration path is a shared frontier with long-lived workers, keeping
-`Fetcher` and `Reporter` unchanged.
+A barrier between depth levels: a wave cannot finish before its slowest page, so utilisation
+dips at each level boundary. This is the design's main trade-off and it is accepted
+deliberately, because removing it costs the termination-detection machinery described above
+and a per-depth wait primitive that N5 rules out — it is a requirements change, not a
+refactor. If it is ever worth that, the migration path is a shared frontier with long-lived
+workers, keeping `Fetcher` and `Reporter` unchanged. What the barrier costs in practice is
+measured in [performance.md](performance.md).
 
 ## 5. Deduplication and limits
 
-`claimUnseen` runs under the wave mutex and, for each candidate link:
+`claimUnseen` runs on the main goroutine once the wave is in, and for each candidate link:
 
-1. drops it unless it is on the start URL's host,
-2. test-and-sets it against a `map[string]struct{}`,
+1. test-and-sets it against a `map[string]struct{}`,
+2. drops it unless it is on the start URL's host,
 3. returns only the URLs this call claimed.
+
+The map lookup comes first because it is the cheap check and the one that usually fires — a
+site's nav and footer links repeat on every page, so most candidates never need parsing.
 
 Normalisation is not repeated here: `link.Extract` already returns normalised absolute URLs,
 so the frontier, the visited set and `Page.Links` all speak the same canonical form.

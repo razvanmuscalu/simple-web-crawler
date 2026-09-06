@@ -11,6 +11,7 @@ restates the house rules.
 - [docs/spec.md](docs/spec.md) — the original brief.
 - [docs/requirements.md](docs/requirements.md) — what the program must do.
 - [docs/architecture.md](docs/architecture.md) — how it is built and why.
+- [docs/performance.md](docs/performance.md) — what was measured, changed and deliberately left.
 - [docs/tasks.md](docs/tasks.md) — the delivery breakdown.
 
 A design change is written down in `architecture.md` **before** it is written in code.

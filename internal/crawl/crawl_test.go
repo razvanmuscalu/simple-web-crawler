@@ -558,3 +558,64 @@ func TestCrawlIsReusable(t *testing.T) {
 		wantWaves(t, r, [][]string{{host + "/"}, {host + "/a"}})
 	}
 }
+
+// TestCrawlRedirectTargetLinkedInSameWave pins the ordering that makes a redirect target
+// unfetchable under its own name even when another page in the same wave links to it. Every
+// RedirectURL in a wave is marked before anything in that wave is claimed, so the outcome no
+// longer depends on which fetch finished first.
+func TestCrawlRedirectTargetLinkedInSameWave(t *testing.T) {
+	f := &fakeFetcher{
+		pages: map[string]string{
+			host + "/":  links("/a", "/b"),
+			host + "/a": links("/x"),
+			host + "/x": links(),
+		},
+		redirects: map[string]string{host + "/b": host + "/x"},
+	}
+
+	r := run(t, f, unlimited(), host+"/")
+
+	wantWaves(t, r, [][]string{{host + "/"}, {host + "/a", host + "/b"}})
+
+	if got := f.count(host + "/x"); got != 0 {
+		t.Errorf("fetched /x %d times, want 0", got)
+	}
+}
+
+// TestCrawlHighConcurrency runs a wide site at a worker count far above the default. The
+// engine holds no lock, so this is the test that would surface a bad concurrent write to
+// wave[i] when run under -race.
+func TestCrawlHighConcurrency(t *testing.T) {
+	const pages = 500
+
+	f := &benchFetcher{pages: benchSite(pages, 20)}
+	r := &recordingReporter{}
+
+	cfg := Config{Concurrency: 64, MaxDepth: -1, MaxPages: -1}
+	if err := New(f, r, cfg).Crawl(t.Context(), host+"/"); err != nil {
+		t.Fatalf("Crawl: unexpected error %v", err)
+	}
+
+	seen := make(map[string]struct{})
+	for _, w := range r.waves {
+		if !slices.IsSortedFunc(w.pages, func(a, b Page) int { return strings.Compare(a.URL, b.URL) }) {
+			t.Errorf("wave %d is not sorted by URL", w.depth)
+		}
+		for _, p := range w.pages {
+			if p.URL == "" {
+				t.Fatalf("wave %d holds a zero-valued Page: a slot was never written", w.depth)
+			}
+			if p.Err != nil {
+				t.Errorf("page %q: unexpected error %v", p.URL, p.Err)
+			}
+			if _, dup := seen[p.URL]; dup {
+				t.Errorf("page %q reported twice", p.URL)
+			}
+			seen[p.URL] = struct{}{}
+		}
+	}
+
+	if len(seen) != pages+1 {
+		t.Errorf("reported %d distinct pages, want %d", len(seen), pages+1)
+	}
+}
