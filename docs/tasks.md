@@ -134,18 +134,3 @@ R-4.
 - **End-to-end**: an `httptest` site with several pages, a cycle, external links, a page that
   404s and a non-HTML page; call `app.Run` with a `bytes.Buffer` and assert the exact output.
   This is the one test that proves the pieces fit together.
-
----
-
-## Follow-ups (not scheduled)
-
-Deliberate scope cuts from [requirements.md](requirements.md) §6, recorded with their
-attachment points so the cost of adding them is visible.
-
-- **`robots.txt` compliance** — fetch and parse once at startup; the resulting predicate
-  joins the host check inside `claimUnseen`. Needs a rule parser and its own tests.
-- **Politeness delay / rate limiting** — a limiter consulted inside `fetchPage`, before the
-  `Fetcher` call. Interacts with `--concurrency`; both would need documenting together.
-- **Retries with backoff** — a decorator implementing `Fetcher` and wrapping the real one.
-  This is the first caller that would branch on `fetch`'s sentinel errors, and the point at
-  which a concrete error type may start to earn its place.

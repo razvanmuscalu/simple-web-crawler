@@ -63,6 +63,15 @@ Applied before deduplication and before the subdomain check:
   read are still reported.
 - A `404`, a `200` that is not HTML, and a connection failure are all failures (F6):
   anything attempted that yields no links.
+- Requests carry browser-like headers, `User-Agent` included, because a good share of real
+  sites refuse Go's default client outright. What that does not reach is owned as a limitation
+  in [architecture.md](architecture.md) §8.
+- `robots.txt` is fetched once per host and obeyed. A disallowed URL is never requested and is
+  reported as a failure like any other. A `robots.txt` that answers `5xx` disallows the whole
+  host; any `4xx` means there are no restrictions. `--robots=false` turns the check off.
+- Requests are paced to `--rate` per second, bursting up to `--concurrency`.
+- A transport failure, a timeout, a `429` or a `5xx` is retried, three attempts in total, with
+  exponential backoff. Nothing else is retried and `Retry-After` is not honoured.
 
 ## 3. Non-functional
 
@@ -87,7 +96,9 @@ crawler [flags] <start-url>
 | `--concurrency` | 8 | Maximum simultaneous in-flight requests. |
 | `--max-depth` | `-1` | Maximum link depth from the start URL. Depth 0 is the start page, so `0` crawls the start page only; `-1` means unlimited. |
 | `--max-pages` | `-1` | Maximum pages fetched; the cap is never exceeded. `-1` means unlimited. |
-| `--timeout` | 10s | Per-request timeout. |
+| `--timeout` | 10s | Per-request timeout, applied to each attempt. |
+| `--rate` | 5 | Maximum requests per second; `0` is unlimited. |
+| `--robots` | `true` | Obey the site's `robots.txt`. |
 
 Exit codes:
 
@@ -117,12 +128,11 @@ A page that redirected names both URLs, as
 
 ## 6. Non-goals
 
-Deliberately excluded to keep the design small. Each is recorded as a follow-up in
-[tasks.md](tasks.md) with a note on where it would attach.
+Deliberately excluded to keep the design small.
 
-- `robots.txt` compliance
-- Politeness delay / per-host rate limiting
-- Retries with backoff
 - Sitemap or other structured output formats
 - Persistence, resumability, or a crawl database
 - JavaScript rendering
+
+What the crawler deliberately does not do about bot protection, politeness and retries is
+owned by [resilience.md](resilience.md).

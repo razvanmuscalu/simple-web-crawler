@@ -21,7 +21,9 @@ crawler [flags] <start-url>
 | `--concurrency` | 8 | Maximum simultaneous in-flight requests. |
 | `--max-depth` | `-1` | Maximum link depth. Depth 0 is the start page; `-1` is unlimited. |
 | `--max-pages` | `-1` | Maximum pages fetched; the cap is never exceeded. `-1` is unlimited. |
-| `--timeout` | 10s | Per-request timeout. |
+| `--timeout` | 10s | Per-request timeout, applied to each attempt. |
+| `--rate` | 5 | Maximum requests per second; `0` is unlimited. |
+| `--robots` | `true` | Obey the site's `robots.txt`. |
 
 The exit code is 0 whether or not individual pages failed. It is non-zero only for a missing
 or unusable start URL, or an invalid flag value.
@@ -53,7 +55,12 @@ line and the crawl carries on:
 
 ```
   ERROR https://crawlme.monzo.com/missing: unexpected status 404
+  ERROR https://crawlme.monzo.com/private: disallowed by robots.txt
 ```
+
+The crawler is polite by default: it obeys `robots.txt`, caps itself at `--rate` requests per
+second, retries a transient failure up to three attempts, and identifies itself with
+browser-like headers, without which a good share of real sites answer `403`.
 
 A page that redirected names both URLs, as `.../old -> .../new`.
 
@@ -68,13 +75,14 @@ machinery. The packages are:
 cmd/crawler/        entry point; maps an error to an exit code
 internal/app/       flag parsing, validation, wiring
 internal/crawl/     BFS engine, visited set, limits; defines Page and Reporter
-internal/fetch/     HTTP client: timeout, status gate, content-type gate
+internal/fetch/     HTTP client: robots.txt, rate limit, retries, timeout, gates
 internal/link/      URL normalisation, same-host predicate, <a href> extraction
 internal/report/    text Reporter implementation
 ```
 
 [docs/architecture.md](docs/architecture.md) explains why, including the trade-offs taken and
-the limitations owned. [docs/requirements.md](docs/requirements.md) states the behaviour the
+the limitations owned. [docs/performance.md](docs/performance.md) records what was measured, and
+[docs/resilience.md](docs/resilience.md) what the crawler does to survive a real site. [docs/requirements.md](docs/requirements.md) states the behaviour the
 program exhibits, [docs/tasks.md](docs/tasks.md) the delivery breakdown and the deliberate
 scope cuts, and [docs/performance.md](docs/performance.md) what the benchmarks measured and
 what was left undone.

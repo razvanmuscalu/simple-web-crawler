@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -15,6 +16,7 @@ func TestE2ECrawlsSite(t *testing.T) {
 		"/": `<a href="/about">about</a>
 		      <a href="/blog">blog</a>
 		      <a href="/missing">missing</a>
+		      <a href="/private">private</a>
 		      <a href="/data.json">data</a>
 		      <a href="https://facebook.com/monzo">facebook</a>
 		      <a href="/about#again">about again</a>
@@ -25,6 +27,12 @@ func TestE2ECrawlsSite(t *testing.T) {
 	}
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/robots.txt" {
+			w.Header().Set("Content-Type", "text/plain")
+			_, _ = io.WriteString(w, "User-agent: *\nDisallow: /private\n")
+			return
+		}
+
 		if r.URL.Path == "/data.json" {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"links":[]}`))
@@ -50,6 +58,7 @@ func TestE2ECrawlsSite(t *testing.T) {
   %[1]s/about
   %[1]s/blog
   %[1]s/missing
+  %[1]s/private
   %[1]s/data.json
   https://facebook.com/monzo
 
@@ -62,6 +71,8 @@ func TestE2ECrawlsSite(t *testing.T) {
   ERROR %[1]s/data.json: unexpected content type "application/json"
 
   ERROR %[1]s/missing: unexpected status 404
+
+  ERROR %[1]s/private: disallowed by robots.txt
 
 %[1]s/blog/post
   %[1]s/blog

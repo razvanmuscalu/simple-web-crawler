@@ -8,11 +8,21 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
 const page = `<html><body><a href="/x">x</a></body></html>`
+
+// newTestClient leaves the limiter and robots off, so a test that is not about them fetches
+// exactly the one URL it asks for.
+func newTestClient(timeout time.Duration) *Client {
+	c := New(Config{Timeout: timeout})
+	c.backoff = time.Millisecond
+
+	return c
+}
 
 func htmlHandler(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -27,7 +37,7 @@ func TestFetchSuccess(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	html, finalURL, err := New(time.Second).Fetch(t.Context(), srv.URL+"/a")
+	html, finalURL, err := newTestClient(time.Second).Fetch(t.Context(), srv.URL+"/a")
 	if err != nil {
 		t.Fatalf("Fetch: unexpected error %v", err)
 	}
@@ -69,7 +79,7 @@ func TestFetchStatus(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			html, _, err := New(time.Second).Fetch(t.Context(), srv.URL+"/a")
+			html, _, err := newTestClient(time.Second).Fetch(t.Context(), srv.URL+"/a")
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("Fetch error = %v, want %v", err, tt.wantErr)
 			}
@@ -113,7 +123,7 @@ func TestFetchContentType(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			html, _, err := New(time.Second).Fetch(t.Context(), srv.URL+"/a")
+			html, _, err := newTestClient(time.Second).Fetch(t.Context(), srv.URL+"/a")
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("Fetch error = %v, want %v", err, tt.wantErr)
 			}
@@ -142,7 +152,7 @@ func TestFetchFollowsRedirectChain(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
-	html, finalURL, err := New(time.Second).Fetch(t.Context(), srv.URL+"/a")
+	html, finalURL, err := newTestClient(time.Second).Fetch(t.Context(), srv.URL+"/a")
 	if err != nil {
 		t.Fatalf("Fetch: unexpected error %v", err)
 	}
@@ -163,7 +173,7 @@ func TestFetchRedirectOffHost(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	_, finalURL, err := New(time.Second).Fetch(t.Context(), srv.URL+"/a")
+	_, finalURL, err := newTestClient(time.Second).Fetch(t.Context(), srv.URL+"/a")
 	if err != nil {
 		t.Fatalf("Fetch: unexpected error %v", err)
 	}
@@ -179,7 +189,7 @@ func TestFetchTimeout(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	html, _, err := New(20*time.Millisecond).Fetch(t.Context(), srv.URL+"/a")
+	html, _, err := newTestClient(20*time.Millisecond).Fetch(t.Context(), srv.URL+"/a")
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("Fetch error = %v, want %v", err, context.DeadlineExceeded)
 	}
@@ -197,7 +207,7 @@ func TestFetchTimeoutDuringBody(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	html, _, err := New(20*time.Millisecond).Fetch(t.Context(), srv.URL+"/a")
+	html, _, err := newTestClient(20*time.Millisecond).Fetch(t.Context(), srv.URL+"/a")
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("Fetch error = %v, want %v", err, context.DeadlineExceeded)
 	}
@@ -213,7 +223,7 @@ func TestFetchCancelledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	html, _, err := New(time.Second).Fetch(ctx, srv.URL+"/a")
+	html, _, err := newTestClient(time.Second).Fetch(ctx, srv.URL+"/a")
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("Fetch error = %v, want %v", err, context.Canceled)
 	}
@@ -227,7 +237,7 @@ func TestFetchUnreachableHost(t *testing.T) {
 	url := srv.URL
 	srv.Close()
 
-	_, _, err := New(time.Second).Fetch(t.Context(), url+"/a")
+	_, _, err := newTestClient(time.Second).Fetch(t.Context(), url+"/a")
 	if err == nil {
 		t.Fatal("Fetch: expected an error")
 	}
@@ -237,7 +247,7 @@ func TestFetchUnreachableHost(t *testing.T) {
 }
 
 func TestFetchUnparseableURL(t *testing.T) {
-	_, _, err := New(time.Second).Fetch(t.Context(), "http://exa\x7fmple.com/")
+	_, _, err := newTestClient(time.Second).Fetch(t.Context(), "http://exa\x7fmple.com/")
 	if err == nil {
 		t.Fatal("Fetch: expected an error")
 	}
@@ -271,7 +281,7 @@ func (t *stubTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 func stub(transport *stubTransport) *Client {
-	c := New(time.Second)
+	c := newTestClient(time.Second)
 	c.client.Transport = transport
 	return c
 }
@@ -340,5 +350,199 @@ func TestFetchTruncatesLargeBody(t *testing.T) {
 	}
 	if len(html) != maxBodyBytes {
 		t.Errorf("len(html) = %d, want %d", len(html), maxBodyBytes)
+	}
+}
+
+func TestFetchSetsBrowserHeaders(t *testing.T) {
+	var got http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Clone()
+		htmlHandler(w, r)
+	}))
+	defer srv.Close()
+
+	if _, _, err := newTestClient(time.Second).Fetch(t.Context(), srv.URL+"/a"); err != nil {
+		t.Fatalf("Fetch: unexpected error %v", err)
+	}
+
+	want := map[string]string{
+		"User-Agent":                userAgent,
+		"Accept":                    acceptHTML,
+		"Accept-Language":           "en-GB,en;q=0.9",
+		"Upgrade-Insecure-Requests": "1",
+		"Sec-Fetch-Dest":            "document",
+		"Sec-Fetch-Mode":            "navigate",
+		"Sec-Fetch-Site":            "none",
+		"Sec-Fetch-User":            "?1",
+		"Sec-Ch-Ua":                 clientHints,
+		"Sec-Ch-Ua-Mobile":          "?0",
+		"Sec-Ch-Ua-Platform":        `"Windows"`,
+	}
+	for header, value := range want {
+		if got.Get(header) != value {
+			t.Errorf("%s = %q, want %q", header, got.Get(header), value)
+		}
+	}
+
+	// net/http sets this itself and decompresses transparently only while it owns it, so the
+	// one thing that must reach the wire unset by us is the one asserted here.
+	if got := got.Get("Accept-Encoding"); got != "gzip" {
+		t.Errorf("Accept-Encoding = %q, want %q", got, "gzip")
+	}
+}
+
+func TestFetchRetries(t *testing.T) {
+	tests := []struct {
+		name         string
+		statuses     []int
+		contentType  string
+		wantAttempts int
+		wantErr      error
+	}{
+		{"transient server error", []int{500, 500, 200}, "text/html", 3, nil},
+		{"persistent server error", []int{503}, "text/html", maxAttempts, ErrBadStatus},
+		{"too many requests", []int{429, 200}, "text/html", 2, nil},
+		{"gateway timeout", []int{504, 200}, "text/html", 2, nil},
+		{"not found", []int{404}, "text/html", 1, ErrBadStatus},
+		{"forbidden", []int{403}, "text/html", 1, ErrBadStatus},
+		{"non html", []int{200}, "application/json", 1, ErrNotHTML},
+		{"success", []int{200}, "text/html", 1, nil},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var attempts atomic.Int64
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				n := int(attempts.Add(1))
+				w.Header().Set("Content-Type", tt.contentType)
+				w.WriteHeader(tt.statuses[min(n, len(tt.statuses))-1])
+				_, _ = io.WriteString(w, page)
+			}))
+			defer srv.Close()
+
+			html, _, err := newTestClient(time.Second).Fetch(t.Context(), srv.URL+"/a")
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("Fetch error = %v, want %v", err, tt.wantErr)
+			}
+			if got := int(attempts.Load()); got != tt.wantAttempts {
+				t.Errorf("attempts = %d, want %d", got, tt.wantAttempts)
+			}
+
+			want := page
+			if tt.wantErr != nil {
+				want = ""
+			}
+			if html != want {
+				t.Errorf("html = %q, want %q", html, want)
+			}
+		})
+	}
+}
+
+// TestFetchExhaustedRetriesReportTheStatus pins the property that makes a concrete error type
+// unnecessary: giving up still reports what the server last said.
+func TestFetchExhaustedRetriesReportTheStatus(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+
+	_, _, err := newTestClient(time.Second).Fetch(t.Context(), srv.URL+"/a")
+	if !strings.Contains(err.Error(), "503") {
+		t.Errorf("error %q does not mention status 503", err)
+	}
+}
+
+type flakyTransport struct {
+	fails    int
+	attempts int
+}
+
+func (t *flakyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	t.attempts++
+	if t.attempts <= t.fails {
+		return nil, errors.New("dial failed")
+	}
+
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": []string{"text/html"}},
+		Body:       io.NopCloser(strings.NewReader(page)),
+		Request:    req,
+	}, nil
+}
+
+func TestFetchRetriesTransportErrors(t *testing.T) {
+	tests := []struct {
+		name         string
+		fails        int
+		wantAttempts int
+		wantErr      bool
+	}{
+		{"recovers", maxAttempts - 1, maxAttempts, false},
+		{"gives up", maxAttempts, maxAttempts, true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			transport := &flakyTransport{fails: tt.fails}
+			c := newTestClient(time.Second)
+			c.client.Transport = transport
+
+			_, _, err := c.Fetch(t.Context(), "https://crawlme.monzo.com/a")
+			if gotErr := err != nil; gotErr != tt.wantErr {
+				t.Fatalf("Fetch error = %v, want an error: %v", err, tt.wantErr)
+			}
+			if transport.attempts != tt.wantAttempts {
+				t.Errorf("attempts = %d, want %d", transport.attempts, tt.wantAttempts)
+			}
+		})
+	}
+}
+
+func TestFetchRateLimits(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(htmlHandler))
+	defer srv.Close()
+
+	const perSecond = 50
+	c := New(Config{Timeout: time.Second, Rate: perSecond, Burst: 1})
+
+	start := time.Now()
+	for range 3 {
+		if _, _, err := c.Fetch(t.Context(), srv.URL+"/a"); err != nil {
+			t.Fatalf("Fetch: unexpected error %v", err)
+		}
+	}
+
+	// A burst of one spends its token on the first fetch, so the other two each wait a slot.
+	if want, got := 2*time.Second/perSecond, time.Since(start); got < want {
+		t.Errorf("three fetches took %s, want at least %s", got, want)
+	}
+}
+
+func TestFetchUnlimitedRateInstallsNoLimiter(t *testing.T) {
+	if c := New(Config{Timeout: time.Second, Rate: 0}); c.limiter != nil {
+		t.Error("limiter = non-nil, want nil for an unlimited rate")
+	}
+}
+
+func TestFetchRateLimitHonoursCancellation(t *testing.T) {
+	var requests atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		htmlHandler(w, r)
+	}))
+	defer srv.Close()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	c := New(Config{Timeout: time.Second, Rate: 1, Burst: 1})
+	if _, _, err := c.Fetch(ctx, srv.URL+"/a"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Fetch error = %v, want %v", err, context.Canceled)
+	}
+	if got := requests.Load(); got != 0 {
+		t.Errorf("requests = %d, want 0", got)
 	}
 }

@@ -31,7 +31,9 @@ func BenchmarkFetch(b *testing.B) {
 	srv.Start()
 	defer srv.Close()
 
-	c := New(5 * time.Second)
+	// The limiter and robots are off deliberately: with them on this measures the rate limit
+	// rather than the fetch, and the extra robots.txt connection corrupts conns/op.
+	c := New(Config{Timeout: 5 * time.Second})
 
 	b.SetParallelism(max(1, 8/runtime.GOMAXPROCS(0)))
 	b.ReportAllocs()

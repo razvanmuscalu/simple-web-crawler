@@ -65,6 +65,12 @@ Benchmarks, `benchstat` over 8 runs:
 `link` was not touched and is included as a control: it moved by less than noise, which is
 what gives the other rows credibility.
 
+The resilience work that followed this round re-measured `BenchmarkFetch` at 136 allocs/op
+against the 94 above, with `conns/op` unchanged. All but three of those are the eleven
+`Header.Set` calls that make a request look like a browser; the retry scaffolding costs the
+rest. That is the price of not being answered `403`, and by the 5ms row below it is
+invisible.
+
 The real binary on the 5000-page site tells the connection story better than the
 microbenchmark does, because a benchmark hammering one URL hands connections straight between
 goroutines and never lets the idle cap bite:

@@ -12,6 +12,7 @@ restates the house rules.
 - [docs/requirements.md](docs/requirements.md) — what the program must do.
 - [docs/architecture.md](docs/architecture.md) — how it is built and why.
 - [docs/performance.md](docs/performance.md) — what was measured, changed and deliberately left.
+- [docs/resilience.md](docs/resilience.md) — what the crawler does to survive a real site, and what it does not.
 - [docs/tasks.md](docs/tasks.md) — the delivery breakdown.
 
 A design change is written down in `architecture.md` **before** it is written in code.

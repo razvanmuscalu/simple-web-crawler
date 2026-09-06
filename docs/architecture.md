@@ -20,7 +20,7 @@ and creates the natural boundary at which output can be sorted and still stream.
 cmd/crawler/        entry point; maps an error to an exit code
 internal/app/       flag parsing, validation, wiring
 internal/crawl/     BFS engine, visited set, limits; defines Page and Reporter
-internal/fetch/     HTTP client: timeout, status gate, content-type gate
+internal/fetch/     HTTP client: robots.txt, rate limit, retries, timeout, gates
 internal/link/      URL normalisation, same-host predicate, <a href> extraction
 internal/report/    text Reporter implementation
 ```
@@ -90,10 +90,11 @@ returning it keeps close and timeout discipline inside `fetch` where no caller c
 — and reduces the fake to a `map[string]string`. The cost is that `fetch` owns a size bound
 (requirements §2.4) rather than reading whatever arrives.
 
-`fetch` returns sentinel errors wrapped with `%w` — `ErrBadStatus`, `ErrNotHTML`, plus
-whatever the transport yields — so `errors.Is` works for a caller that needs to branch. No
-concrete error type is defined yet, because nothing branches on one today; the retry
-follow-up would be the first caller that does.
+`fetch` returns sentinel errors wrapped with `%w` — `ErrBadStatus`, `ErrNotHTML`,
+`ErrDisallowed`, plus whatever the transport yields — so `errors.Is` works for a caller that
+needs to branch. No concrete error type is defined, because nothing needs one:
+[resilience.md](resilience.md) explains why the retry policy did not turn out to be the caller
+that forces one.
 
 ```go
 package crawl
@@ -247,7 +248,7 @@ It also reads better: output is grouped by depth, alphabetical within each group
 | Package | Approach |
 |---|---|
 | `link` | Pure functions, table-driven. Relative and protocol-relative URLs, fragments, query strings, `mailto:`/`tel:`/`javascript:`, malformed hrefs, `<base href>`, case and port handling. |
-| `fetch` | `httptest` server: success, 404, non-HTML `200`, redirect (asserting `finalURL`), timeout, body closed. |
+| `fetch` | `httptest` server: success, 404, non-HTML `200`, redirect (asserting `finalURL`), timeout, body closed, and the resilience behaviours listed in [resilience.md](resilience.md). |
 | `crawl` | Fake `Fetcher` and recording `Reporter`. No network, no timing. Cycles, self-links, duplicate links within a wave, external links listed but not followed, both limits, a failing page mid-crawl, and concurrency provably bounded. |
 | `report` | Fixed `[]Page` in, exact string out. |
 | `app` | Argument slice in, buffer and error out. Missing or unparseable start URL, invalid flag values, and an unreachable start page — each asserted as a returned error, with no process spawned. |
@@ -266,8 +267,10 @@ Owned deliberately, not overlooked:
 - **Wave barrier** (§4). Accepted trade-off.
 - **In-memory visited set.** Crawl size is bounded by available memory. Fine for one
   subdomain; a very large site would need an on-disk or approximate set.
-- **No `robots.txt`, no politeness delay, no retries.** Deliberate scope cuts, each filed as
-  a follow-up in [tasks.md](tasks.md) with its attachment point.
+- **Bot protection is only partly answered.** Browser-like headers clear the filters that
+  match on `User-Agent`; TLS-fingerprint scoring and JavaScript challenges are out of reach.
+  That and the rest of the politeness trade-offs are owned by
+  [resilience.md](resilience.md).
 - **No JavaScript rendering.** Links only exist if they are in the served HTML.
 - **Depth-ordered, not discovery-ordered output.** A consequence of BFS; a page is reported
   at the shallowest depth it was reached from.

@@ -50,6 +50,8 @@ func TestRunRejectsBadArguments(t *testing.T) {
 		{"zero timeout", []string{"--timeout=0", "https://crawlme.monzo.com/"}},
 		{"negative timeout", []string{"--timeout=-1s", "https://crawlme.monzo.com/"}},
 		{"unparseable timeout", []string{"--timeout=soon", "https://crawlme.monzo.com/"}},
+		{"negative rate", []string{"--rate=-1", "https://crawlme.monzo.com/"}},
+		{"non-numeric rate", []string{"--rate=slow", "https://crawlme.monzo.com/"}},
 	}
 
 	for _, tt := range tests {
@@ -79,6 +81,9 @@ func TestRunFlags(t *testing.T) {
 		{"max-pages caps the crawl", []string{"--max-pages=1"}, []string{"/"}},
 		{"concurrency is accepted", []string{"--concurrency=1"}, []string{"/", "/a", "/b"}},
 		{"timeout is accepted", []string{"--timeout=5s"}, []string{"/", "/a", "/b"}},
+		{"rate is accepted", []string{"--rate=100"}, []string{"/", "/a", "/b"}},
+		{"rate can be unlimited", []string{"--rate=0"}, []string{"/", "/a", "/b"}},
+		{"robots can be turned off", []string{"--robots=false"}, []string{"/", "/a", "/b"}},
 	}
 
 	for _, tt := range tests {
@@ -132,7 +137,7 @@ func TestRunHelp(t *testing.T) {
 	if !strings.HasPrefix(got, usage) {
 		t.Errorf("output = %q, want it to start with %q", got, usage)
 	}
-	for _, flag := range []string{"-concurrency", "-max-depth", "-max-pages", "-timeout"} {
+	for _, flag := range []string{"-concurrency", "-max-depth", "-max-pages", "-timeout", "-rate", "-robots"} {
 		if !strings.Contains(got, flag) {
 			t.Errorf("output = %q, want it to document %s", got, flag)
 		}
