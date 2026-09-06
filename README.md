@@ -1,5 +1,17 @@
 # simple-web-crawler
 
+## Author's Note
+
+This project was done with the use of Claude Code, but everything in every commit has been planned and reviewed by myself.
+
+I spent about 2h15m on planning the project and delivering an initial working MVP. The output of this phase is what's documented under [docs/architecture.md](docs/architecture.md), implemented step-by-ste as documented under [docs/tasks.md](docs/tasks.md).
+
+Then I spend another 30-45m on a performance round, documented under [docs/performance.md](docs/performance.md) and another 15-30m on a resilience round, documented under [docs/resilience.md](docs/resilience.md).
+
+The project has full unit test coverage and some benchmark coverage as well.
+
+## Overview
+
 Given a start URL, visits every page on the same subdomain and prints each page with the
 links found on it. Written for the take-home brief in [docs/spec.md](docs/spec.md).
 
