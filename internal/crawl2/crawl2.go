@@ -72,35 +72,34 @@ func (c *Crawler) Crawl(ctx context.Context, start string) error {
 	// enqueue its own successors: the pool bounds execution rather than submission, so a
 	// submitting worker holds nothing its children need to free — which is the deadlock
 	// architecture.md §4 attributes to recursive fan-out under errgroup.SetLimit.
-	pool := pond.NewPool(c.cfg.Concurrency)
+	//
+	// Panic recovery is off so that a panic crashes the program, as it already does under
+	// crawl's errgroup. Recovered, it would become a task error instead, and the first task
+	// error cancels the group — abandoning every queued page while Wait still returns nil.
+	pool := pond.NewPool(c.cfg.Concurrency, pond.WithoutPanicRecovery())
 	defer pool.StopAndWait()
 
-	// wg is the in-flight count, and nothing pond offers can replace it: StopAndWait refuses
-	// submissions before draining, and TaskGroup.Wait fixes how many tasks it waits for at the
-	// moment it is called. A successor is added before its parent's deferred Done runs, so the
-	// count cannot reach zero while any page still has successors to enqueue.
-	var wg sync.WaitGroup
+	// The group counts work in flight: Submit registers a task before queueing it and the task
+	// deregisters on return, so the count cannot reach zero while a running page still has
+	// successors to enqueue. Wait is therefore the "queue empty and every worker idle" predicate
+	// that ends the crawl, maintained by pond rather than by this package.
+	group := pool.NewGroup()
 
 	var visit func(u string, depth int)
 	visit = func(u string, depth int) {
-		pool.Submit(func() {
-			defer wg.Done()
-
+		group.Submit(func() {
 			page := c.fetchPage(ctx, u)
 			c.report(depth, page)
 
 			for _, next := range c.claim(page, depth) {
-				wg.Add(1)
 				visit(next, depth+1)
 			}
 		})
 	}
 
-	wg.Add(1)
 	visit(normalised, 0)
-	wg.Wait()
 
-	return nil
+	return group.Wait()
 }
 
 func (c *Crawler) withinDepth(depth int) bool {
