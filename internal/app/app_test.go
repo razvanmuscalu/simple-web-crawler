@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -141,5 +142,64 @@ func TestRunHelp(t *testing.T) {
 		if !strings.Contains(got, flag) {
 			t.Errorf("output = %q, want it to document %s", got, flag)
 		}
+	}
+}
+
+// TestRun2 covers what is Run2's own: parse is shared with Run and exercised above, so what is
+// left is that a usage problem still comes back as an error, that help still prints, and that
+// the flags reach the crawl2 engine. Pages are sorted before comparison because crawl2 reports
+// them as they land.
+func TestRun2(t *testing.T) {
+	srv := site(t)
+
+	t.Run("rejects a bad argument", func(t *testing.T) {
+		var buf bytes.Buffer
+
+		if err := Run2(t.Context(), []string{"--concurrency=0", srv.URL + "/"}, &buf); err == nil {
+			t.Fatal("Run2 = nil, want an error")
+		}
+	})
+
+	t.Run("prints help", func(t *testing.T) {
+		var buf bytes.Buffer
+
+		if err := Run2(t.Context(), []string{"-h"}, &buf); err != nil {
+			t.Fatalf("Run2(-h): unexpected error %v", err)
+		}
+		if got := buf.String(); !strings.HasPrefix(got, usage) {
+			t.Errorf("output = %q, want it to start with %q", got, usage)
+		}
+	})
+
+	tests := []struct {
+		name  string
+		flags []string
+		want  []string
+	}{
+		{"defaults crawl the whole site", nil, []string{"/", "/a", "/b"}},
+		{"max-depth stops the crawl", []string{"--max-depth=1"}, []string{"/", "/a"}},
+		{"max-pages caps the crawl", []string{"--max-pages=1"}, []string{"/"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var buf bytes.Buffer
+
+			if err := Run2(t.Context(), append(tt.flags, srv.URL+"/"), &buf); err != nil {
+				t.Fatalf("Run2(%q): unexpected error %v", tt.flags, err)
+			}
+
+			var got []string
+			for _, line := range strings.Split(strings.TrimSpace(buf.String()), "\n") {
+				if strings.HasPrefix(line, srv.URL) {
+					got = append(got, strings.TrimPrefix(line, srv.URL))
+				}
+			}
+			slices.Sort(got)
+
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("pages = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
